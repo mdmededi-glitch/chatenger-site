@@ -1,0 +1,94 @@
+const fs = require('fs');
+let s = fs.readFileSync('App.js', 'utf8').replace(/\r/g, '');
+if (!s.includes("from './Group'")) throw Error('Part 5 is missing. Nothing changed.');
+if (s.includes('content_reports')) throw Error('Part 6 is already applied. Nothing changed.');
+const sub = (a, b) => {
+  if (!s.includes(a)) throw Error('Not found, nothing changed: ' + a);
+  s = s.replace(a, () => b);
+};
+const pkg = JSON.parse(fs.readFileSync('app.json', 'utf8')).expo?.android?.package;
+if (!pkg) throw Error('No android.package in app.json. Nothing changed.');
+const email = (fs.readFileSync('Privacy.js', 'utf8').match(/const EMAIL = '([^']+)'/) || [])[1];
+if (!email) throw Error('No email in Privacy.js. Nothing changed.');
+
+// Remove the APK update notice
+const from = s.indexOf('  // UPDATE NOTICE\n');
+const to = s.indexOf('  // GROUP SENDER NAMES');
+if (from < 0 || to < from) throw Error('Update notice not found. Nothing changed.');
+s = s.slice(0, from) + s.slice(to);
+s = s.replace('const APP_BUILD = 5;\n', '').replace(/const APP_BUILD = \d+;\n/, '');
+
+sub("  // LOG OUT\n", `  // TERMS OF USE
+  useEffect(() => {
+    const id = session?.user?.id;
+    if (!id) return;
+    AsyncStorage.getItem('terms-' + id).then((done) => {
+      if (done) return;
+      Alert.alert('Terms of use', 'No abuse, harassment, hate, sexual content involving children, threats, spam or illegal content. We may remove content and accounts that break these rules.', [
+        { text: 'Log out', onPress: signOut },
+        { text: 'I agree', onPress: () => AsyncStorage.setItem('terms-' + id, 'yes') },
+      ], { cancelable: false });
+    });
+  }, [session?.user?.id]);
+
+  // REPORT A MESSAGE
+  const reportMessage = (m) => {
+    const send = async (block) => {
+      const { error } = await supabase.from('content_reports')
+        .insert({ reported_id: m.sender_id, item_id: String(m.id), content: m.content });
+      if (error) return Alert.alert('Not reported', error.message);
+      if (block) {
+        const done = await supabase.from('blocks').insert({ blocked_id: m.sender_id });
+        if (done.error && done.error.code !== '23505') return Alert.alert('Reported, but not blocked', done.error.message);
+      }
+      setSelected([]);
+      Alert.alert('Report sent');
+    };
+    Alert.alert('Report this message?', 'A copy is sent to the Chatenger team.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Report', onPress: () => send(false) },
+      { text: 'Report and block', style: 'destructive', onPress: () => send(true) },
+    ]);
+  };
+
+  // LOG OUT
+`);
+
+const bar = "            {picked && !isMedia(picked.content) && (";
+sub(bar, `            {picked && picked.sender_id !== session.user.id && (
+              <TouchableOpacity onPress={() => reportMessage(picked)}><Text style={{ color: '#B83232' }}>Report</Text></TouchableOpacity>
+            )}
+` + bar);
+
+// Invite link
+const friends = fs.readFileSync('Friends.js', 'utf8').replace(/const INVITE = .*/,
+  () => "const INVITE = 'Join me on Chatenger! https://play.google.com/store/apps/details?id=" + pkg + "';");
+
+// Web pages
+const page = (title, body) => '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>' + title +
+  ' - Chatenger</title><body style="font-family:sans-serif;max-width:40em;margin:auto;padding:1em;line-height:1.5"><h1>' + title + '</h1>' + body;
+const h = (t, p) => '<h2>' + t + '</h2><p>' + p + '</p>';
+const mail = '<a href="mailto:' + email + '">' + email + '</a>';
+fs.mkdirSync('site', { recursive: true });
+fs.writeFileSync('site/privacy.html', page('Privacy policy',
+  '<p>Last updated: 23 December 2026</p>' +
+  h('Contact', 'The Chatenger team: ' + mail) +
+  h('What we store', 'Email address and sign-in data, name, username, profile photo, optional phone number, messages, photos, files, voice messages, reactions, stories and story views, call records and connection details, location when you share it, read times, last seen, blocked users, reports (including a copy of a reported message) and a notification token.') +
+  h('Who can see it', 'People you chat with see what you send, when you read it and when you were last online. Others can find your name, username and profile photo. Anyone with a profile photo link can open it. Messages are not end-to-end encrypted, so the operator can access them.') +
+  h('Contacts', 'If you use Find my contacts, the phone numbers in your contacts are sent to our server to find matches and are not saved.') +
+  h('Other services', 'Supabase (database, sign-in, files), Expo and Google (notifications). The AI page opens other companies’ sites and loads icons from Google.') +
+  h('Deletion', 'See <a href="delete-account.html">how to delete your account</a>.')));
+fs.writeFileSync('site/delete-account.html', page('Delete your Chatenger account',
+  h('In the app', 'Open Account, then tap Delete my account.') +
+  h('Without the app', 'Email ' + mail + ' from your account’s email address with the subject “Delete my account”.') +
+  h('What is deleted', 'Your account, profile, messages and files you sent, stories, reports and private chats. Files that others sent you, and copies others saved, may remain.')));
+fs.writeFileSync('site/terms.html', page('Terms of use',
+  h('Not allowed', 'Abuse, harassment, hate, threats, any sexual content involving children, spam, impersonation or illegal content.') +
+  h('Enforcement', 'You can report and block users. We may remove content and accounts that break these rules.') +
+  h('Contact', mail)));
+
+fs.copyFileSync('App.js', 'App.before-part6.js');
+fs.copyFileSync('Friends.js', 'Friends.before-part6.js');
+fs.writeFileSync('Friends.js', friends);
+fs.writeFileSync('App.js', s);
+console.log('PART6 OK. Web pages are in the site folder. Email used: ' + email);
