@@ -1,0 +1,20 @@
+name: Release APK
+on:
+  workflow_dispatch:
+    inputs:
+      apk_url:
+        description: Direct APK link from Expo
+        required: true
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          URL: ${{ inputs.apk_url }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -fL -o chatenger.apk "$URL"
+          unzip -tq chatenger.apk
+          gh release create "build-$GITHUB_RUN_NUMBER" chatenger.apk --repo "$GITHUB_REPOSITORY" --title "Chatenger build $GITHUB_RUN_NUMBER" --latest
